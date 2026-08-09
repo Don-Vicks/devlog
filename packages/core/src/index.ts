@@ -24,6 +24,8 @@ export { loadRepoConfig, writeRepoConfig, DEFAULTS as DEFAULT_REPO_CONFIG } from
 export { resolveProjectName } from './extraction/projectName';
 export { installHook } from './hooks/install';
 export { processCommit } from './pipeline';
+export { generateDailySummary } from './daily/summary';
+export type { DailySummaryResult } from './daily/summary';
 export { redact, redactKnownNames } from './redaction/redact';
 export { readVoiceRules, writeVoiceRules, listVoiceProfiles, createVoiceProfile, deleteVoiceProfile } from './generation/voiceRules';
 export { extractSnippet } from './generation/extractSnippet';

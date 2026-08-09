@@ -79,6 +79,16 @@ export function listPending(db: Database.Database): Post[] {
   return db.prepare(`SELECT * FROM posts WHERE status = 'pending' ORDER BY created_at ASC`).all() as Post[];
 }
 
+/**
+ * Finds the first post matching a repo + source marker (e.g. 'daily:2026-08-08').
+ * Used to skip regenerating summaries that already exist.
+ */
+export function findPostBySource(db: Database.Database, repoId: number, source: string): Post | undefined {
+  return db
+    .prepare('SELECT * FROM posts WHERE repo_id = ? AND source_commit = ? ORDER BY created_at DESC LIMIT 1')
+    .get(repoId, source) as Post | undefined;
+}
+
 export interface PostWithRepo extends Post {
   repo_display_name: string;
 }

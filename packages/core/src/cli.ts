@@ -7,6 +7,7 @@ import readline from 'readline';
 import { Command } from 'commander';
 import { installHook } from './hooks/install';
 import { processCommit } from './pipeline';
+import { generateDailySummary } from './daily/summary';
 import { startBot } from './queue/bot';
 import { getDb, listPending, listRepos, approveAndMaybePublish, setPostStatus } from './index';
 
@@ -100,6 +101,39 @@ program
       console.log(`[devlog] Generated ${posts.length} draft(s).`);
     } catch (err) {
       console.error('[devlog] Pipeline failed:', (err as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command('daily [repoPath]')
+  .description('Generate a daily coding summary draft for all watched repos (or a single repo)')
+  .option('-d, --date <YYYY-MM-DD>', 'Summarize a specific date instead of today')
+  .action(async (repoPath: string | undefined, opts: { date?: string }) => {
+    try {
+      const results = await generateDailySummary({
+        repoPath: repoPath ? path.resolve(repoPath) : undefined,
+        date: opts.date,
+      });
+      if (!results.length) {
+        if (repoPath) {
+          console.log('[devlog] No summary generated (see errors above).');
+        } else {
+          console.log('[devlog] No watched repos. Run "devlog install" in a repo first, or pass a repo path.');
+        }
+        return;
+      }
+      for (const r of results) {
+        if (r.skipped) {
+          console.log(`[devlog] ${r.repo.display_name}: already summarized for ${r.date} or no commits that day.`);
+        } else {
+          console.log(
+            `[devlog] ${r.repo.display_name}: ${r.commits} commit(s) → ${r.posts.length} daily summary draft(s). Run "devlog queue" to review.`
+          );
+        }
+      }
+    } catch (err) {
+      console.error('[devlog] Daily summary failed:', (err as Error).message);
       process.exitCode = 1;
     }
   });

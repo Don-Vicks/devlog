@@ -3,9 +3,9 @@ import { generateWithGroq } from './groq';
 import { generateWithOllama } from './ollama';
 import { redact } from '../redaction/redact';
 import { readVoiceRules } from './voiceRules';
-import { GeneratePostArgs, Platform, VoiceExample } from '../types';
+import { GeneratePostArgs, Platform, Visibility, VoiceExample } from '../types';
 
-function formatExamples(voiceExamples: VoiceExample[], platform: Platform): string {
+export function formatExamples(voiceExamples: VoiceExample[], platform: Platform): string {
   if (voiceExamples.length === 0) return '';
   return voiceExamples.map((ex, i) => `Example ${i + 1}:\n${ex.edited_content}`).join('\n\n');
 }
@@ -73,24 +73,30 @@ Return ONLY the post content, nothing else — no preamble, no explanation, no m
  * Routes generation based on repo visibility:
  * - private/client -> local Ollama only, nothing leaves the machine
  * - public -> Groq primary (free tier, 30 req/min), Gemini fallback if key is set
+ */
+export async function routeGeneration(prompt: string, visibility: Visibility): Promise<string> {
+  if (visibility === 'private' || visibility === 'client') {
+    return generateWithOllama(prompt);
+  }
+  if (process.env.GEMINI_API_KEY) {
+    try {
+      return await generateWithGemini(prompt);
+    } catch (err) {
+      console.warn(`[devlog] Gemini failed (${(err as Error).message}), falling back to Groq`);
+      return generateWithGroq(prompt);
+    }
+  }
+  return generateWithGroq(prompt);
+}
+
+/**
+ * Generates a post for a single commit.
  * Returns a single string for 'single' mode, or string[] for 'thread' mode.
  */
 export async function generatePost(args: GeneratePostArgs): Promise<string | string[]> {
   const prompt = buildPrompt(args);
 
-  let rawOutput: string;
-  if (args.visibility === 'private' || args.visibility === 'client') {
-    rawOutput = await generateWithOllama(prompt);
-  } else if (process.env.GEMINI_API_KEY) {
-    try {
-      rawOutput = await generateWithGemini(prompt);
-    } catch (err) {
-      console.warn(`[devlog] Gemini failed (${(err as Error).message}), falling back to Groq`);
-      rawOutput = await generateWithGroq(prompt);
-    }
-  } else {
-    rawOutput = await generateWithGroq(prompt);
-  }
+  const rawOutput = await routeGeneration(prompt, args.visibility);
 
   const { clean } = redact(rawOutput);
 
