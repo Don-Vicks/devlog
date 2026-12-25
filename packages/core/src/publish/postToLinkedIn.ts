@@ -59,10 +59,15 @@ export async function postToLinkedIn(post: Post, mediaUrn?: string): Promise<str
   };
 
   if (mediaUrn) {
-    shareContent['media'] = {
-      status: 'READY',
-      media: mediaUrn,
-    };
+    shareContent['shareMediaCategory'] = 'IMAGE';
+    shareContent['media'] = [
+      {
+        status: 'READY',
+        description: { text: '' },
+        media: mediaUrn,
+        title: { text: '' },
+      },
+    ];
   }
 
   const res = await fetch(LI_POST_URL, {

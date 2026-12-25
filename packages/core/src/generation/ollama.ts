@@ -1,6 +1,6 @@
 import fetch from 'node-fetch';
 
-const MODEL = 'llama3.1:8b';
+const DEFAULT_MODEL = 'llama3.1:8b';
 
 interface OllamaResponse {
   response?: string;
@@ -12,7 +12,7 @@ export async function generateWithOllama(prompt: string): Promise<string> {
   const res = await fetch(`${host}/api/generate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, prompt, stream: false }),
+    body: JSON.stringify({ model: process.env.OLLAMA_MODEL || DEFAULT_MODEL, prompt, stream: false }),
   });
 
   if (!res.ok) {

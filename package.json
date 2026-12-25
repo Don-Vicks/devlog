@@ -18,10 +18,12 @@
     "watch:core": "npm run watch -w @devlog/core",
     "watch:dashboard": "npm run dev -w @devlog/dashboard",
     "dashboard:dev": "npm run dev -w @devlog/dashboard",
-    "electron:dev": "npm run build:core && npm run build:dashboard && npm run dev -w @devlog/electron",
+    "electron:dev": "npm run dev",
     "dev": "bash scripts/dev.sh",
-    "package": "npm run build && npm run package -w @devlog/electron",
-    "rebuild-native": "npm run rebuild-native -w @devlog/electron",
-    "cli": "npm run dev -w @devlog/core"
-  }
+    "package": "npm run build && npm run package -w @devlog/electron && npm rebuild better-sqlite3",
+    "rebuild-native": "node scripts/electron-native.cjs",
+    "cli": "node packages/core/dist/cli.js",
+    "test": "npm run test -w @devlog/core"
+  },
+  "license": "MIT"
 }

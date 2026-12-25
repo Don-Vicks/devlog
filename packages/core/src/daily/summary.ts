@@ -47,7 +47,7 @@ function buildCommitPayloads(repoPath: string, visibility: Repo['visibility'], s
 
     return {
       ...info,
-      message: redactKnownNames(info.message, BLOCKED_NAMES),
+      message: redactKnownNames(redact(info.message).clean, BLOCKED_NAMES),
       diff,
       manualSummary,
     };
@@ -81,7 +81,7 @@ async function summarizeRepo(db: ReturnType<typeof getDb>, repoPath: string, dat
     return { repo, date, commits: 0, posts: [], skipped: true };
   }
 
-  const voiceExamples = recentVoiceExamples(db, 5);
+  const voiceExamples = recentVoiceExamples(db, config.visibility);
   const platforms: Platform[] = config.platforms?.length ? config.platforms : ['x'];
   const posts: Post[] = [];
 

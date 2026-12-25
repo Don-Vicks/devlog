@@ -48,6 +48,7 @@ export async function processCommit(repoPath: string): Promise<Post[]> {
   });
 
   const commit = extractCommitPayload(repoPath, config.visibility);
+  const commitMessage = redactKnownNames(redact(commit.message).clean, BLOCKED_NAMES);
 
   let diffForModel: string | null = null;
   if (commit.diff) {
@@ -55,7 +56,7 @@ export async function processCommit(repoPath: string): Promise<Post[]> {
     diffForModel = redactKnownNames(clean, BLOCKED_NAMES);
   }
 
-  const voiceExamples = recentVoiceExamples(db, 5);
+  const voiceExamples = recentVoiceExamples(db, config.visibility);
   const platforms: Platform[] = config.platforms?.length ? config.platforms : ['x'];
   const createdPosts: Post[] = [];
 
@@ -71,7 +72,7 @@ export async function processCommit(repoPath: string): Promise<Post[]> {
       visibility: config.visibility,
       projectName,
       projectTag: config.project_tag,
-      commitMessage: redactKnownNames(commit.message, BLOCKED_NAMES),
+      commitMessage,
       diff: diffForModel,
       manualSummary: commit.manualSummary,
       mode,
@@ -83,7 +84,7 @@ export async function processCommit(repoPath: string): Promise<Post[]> {
     if (!snippetExtracted && config.visibility === 'public') {
       mediaPath = await generateCodeScreenshot(
         diffForModel,
-        redactKnownNames(commit.message, BLOCKED_NAMES),
+        commitMessage,
         0
       );
       snippetExtracted = true;
@@ -106,6 +107,9 @@ export async function processCommit(repoPath: string): Promise<Post[]> {
           fs.renameSync(mediaPath, finalPath);
           mediaPath = finalPath;
         }
+      }
+      if (post.media_path !== mediaPath) {
+        db.prepare('UPDATE posts SET media_path = ? WHERE id = ?').run(mediaPath, post.id);
       }
     }
   }

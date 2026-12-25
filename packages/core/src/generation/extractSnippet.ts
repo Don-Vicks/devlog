@@ -1,4 +1,5 @@
 import fetch from 'node-fetch';
+import { groqModel } from './groq';
 
 interface SnippetResult {
   file: string;
@@ -42,7 +43,7 @@ Format: {"file":"filename.ts","language":"typescript","snippet":"code here"}`;
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: groqModel(),
         messages: [
           { role: 'system', content: 'You respond ONLY with a JSON object. No other text.' },
           { role: 'user', content: prompt },

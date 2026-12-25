@@ -25,12 +25,13 @@ platforms:
 ### Visibility Contexts
 Devlog respects the privacy of your work by supporting three distinct visibility levels:
 
-*   **`public`**: Devlog processes git diffs fully and feeds them into the configured LLM to write highly technical, detailed, context-rich post drafts.
-*   **`private` / `client`**: Devlog **never** sends git diffs or file change history to the LLMs. To write drafts for these repos, format your commit messages using double brackets like this:
+*   **`public`**: Devlog removes known secrets from the code changes, then sends them with the commit message to Gemini or Groq.
+*   **`private` / `client`**: Devlog **never** reads your code changes. It gives the commit message, and file names for daily summaries, to Ollama on your own machine. You can add a plain summary to the commit for a better draft:
     ```bash
     git commit -m "fix: database transaction lock issue [[summary: resolved a deadlock occurring during rapid user sign-ups]]"
     ```
-    Devlog extracts the text inside `[[summary: ...]]` and uses it as the sole prompt content, keeping your codebase secure and proprietary.
+
+If a repo has no `.devlog.yml`, or the file doesn't set `visibility`, it is treated as `private`. If the file can't be read or has an unknown visibility, Devlog stops and writes no draft.
 
 ---
 
@@ -38,11 +39,13 @@ Devlog respects the privacy of your work by supporting three distinct visibility
 
 Before any code diff is sent to LLMs (even for public repositories), the `@devlog/core` pipeline runs it through an automated redaction engine to purge sensitive information.
 
-### Automatic Redaction Rules
-*   **API Tokens and Keys**: Matches standard high-entropy signatures (e.g., `sk-proj-...`, `AIzaSy...`, `AWS_ACCESS_KEY_ID`).
-*   **Environment Variables**: Automatically identifies assignments to common secrets in code (e.g., `PASSWORD = "..."`, `db_uri = "..."`).
-*   **Personal Information**: Masks local filesystem absolute paths, system usernames, and IP addresses.
-*   **Custom Overrides**: Uses simple pattern matches from project configuration (if defined) to avoid leaking specific domain keys or internal server names.
+### What gets removed
+*   **Keys and tokens**: OpenAI, Anthropic, Google, Groq, AWS, GitHub, Stripe, Slack and Telegram formats, and private key blocks.
+*   **Assignments**: lines like `API_KEY=...`, and quoted values such as `password = "..."`.
+*   **Addresses**: database connection strings, local and internal URLs, and your home folder path.
+*   **Names you choose**: set `DEVLOG_BLOCKED_NAMES=Acme,Project Falcon` in `~/.devlog/.env`.
+
+This matches known patterns, so it can miss an unusual secret. Read each draft before you approve it.
 
 ---
 
@@ -86,59 +89,21 @@ A profile contains explicit instructions for tone, structure, formatting, and ba
 
 ## 4. AI Provider Configurations
 
-Devlog is provider-agnostic and will route requests dynamically based on available API keys in your `.env`.
+| Provider | Used for | Setting | Model (change with) |
+|---|---|---|---|
+| **Gemini** | Public repos, tried first | `GEMINI_API_KEY` | `gemini-flash-latest` (`GEMINI_MODEL`) |
+| **Groq** | Public repos when Gemini fails or has no key, and picking the lines for code images | `GROQ_API_KEY` | `openai/gpt-oss-120b` (`GROQ_MODEL`) |
+| **Ollama** | Private and client repos | `OLLAMA_HOST` (no key) | `llama3.1:8b` (`OLLAMA_MODEL`) |
 
-| API Provider | Environment Variable | Usage Description |
-|---|---|---|
-| **Gemini** | `GEMINI_API_KEY` | Primary model engine for structural parsing and multi-format generation. |
-| **Groq** | `GROQ_API_KEY` | Fallback model engine when high throughput and low-latency completions are needed. |
-| **Ollama** | No Key Required (uses local daemon) | Fallback local model engine when developer internet is disconnected, or for privacy-first local tasks. |
-
-### Environment File Setup
-Create a file named `.env` in the monorepo root or at `~/.devlog/.env`:
-
-```env
-# Core API Keys
-GEMINI_API_KEY=your_gemini_api_key_here
-GROQ_API_KEY=your_groq_api_key_here
-
-# Telegram configuration (optional, for remote push alerts)
-TELEGRAM_BOT_TOKEN=your_telegram_bot_token
-TELEGRAM_CHAT_ID=your_chat_id
-```
+### Environment file
+Keep your settings in `~/.devlog/.env`, starting from [`packages/core/.env.example`](../packages/core/.env.example). A `.env` in the project root or in `packages/core` also works, and fills in anything the first file is missing.
 
 ---
 
-## 5. Native Module Build Guide (`better-sqlite3`)
+## 5. SQLite and Electron
 
-Devlog uses SQLite via the `better-sqlite3` native Node library. Because native modules compiled for standard command-line Node.js are binary-incompatible with the Electron V8 runtime, **you must compile `better-sqlite3` twice**.
-
-### Compilation Targets
-
-1.  **System Node (CLI Runtime)**:
-    *   Used by the post-commit Git hooks and the CLI binary.
-    *   Typically matches Node v24 (or your local system version).
-2.  **Electron Runtime (Tray App)**:
-    *   Used by the tray controller and IPC handlers.
-    *   Matches the custom Chromium/Node engine compiled into Electron.
-
-### How to Compile
-
-Run the built-in workspace scripts to handle compilation and configuration automatically:
+Devlog stores drafts with `better-sqlite3`, which needs one build for your normal Node (the git hook and commands) and another for Electron (the app). `npm run dev` fetches the Electron one into `packages/electron/native`, so both can run at the same time. To do it by hand:
 
 ```bash
-# 1. Compile native modules for System Node (used by CLI and hook)
-npm run rebuild:cli
-
-# 2. Compile native modules for Electron (used by the tray app)
-npm run rebuild:electron
+npm run rebuild-native
 ```
-
-Under the hood, these run `node-gyp` with matching target flags:
-```bash
-# Rebuilding for Electron manually
-npx node-gyp rebuild --target=32.3.3 --arch=x64 --dist-url=https://electronjs.org/headers
-```
-
-> [!WARNING]
-> If you run the Electron dev server and see the error `Error: The module '/path/to/better-sqlite3.node' was compiled against a different Node.js version using NODE_MODULE_VERSION`, run `npm run build` or `npm run rebuild:electron` to re-align binary versions.

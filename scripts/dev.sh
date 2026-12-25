@@ -10,8 +10,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "▸ Starting core (tsc --watch)..."
-npm run watch -w @devlog/core &
+cd "$ROOT"
+
+if lsof -i :5173 -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "Port 5173 is already in use. Stop whatever is running there and try again." >&2
+  exit 1
+fi
+
+echo "▸ Building core..."
+npm run build -w @devlog/core --silent
+
+echo "▸ Watching core for changes..."
+npm run watch -w @devlog/core -- --preserveWatchOutput &
 TSC_PID=$!
 
 echo "▸ Building dashboard (initial)..."
@@ -29,10 +39,8 @@ done
 echo "▸ Building electron..."
 npm run build -w @devlog/electron
 
-# Must rebuild better-sqlite3 for Electron's Node version (MODULE_VERSION 128)
-# vs system Node (MODULE_VERSION 137). The native binary only works with one.
-echo "▸ Rebuilding better-sqlite3 for Electron 32.3.3..."
-cd "$ROOT/node_modules/better-sqlite3" && rm -rf build && npx node-gyp rebuild --release --target=32.3.3 --arch=arm64 --dist-url=https://electronjs.org/headers 2>&1 | tail -1
+echo "▸ Preparing SQLite for Electron..."
+node "$ROOT/scripts/electron-native.cjs"
 
 echo "▸ Launching Electron..."
-exec npx --yes electron "$ROOT/packages/electron"
+npx electron "$ROOT/packages/electron"

@@ -158,9 +158,14 @@ program
   .option('-e, --edit <content>', 'Approve with edited content')
   .description('Approve a pending post (copy the output, mark approved)')
   .action(async (postId: string, opts: { edit?: string }) => {
-    const post = await approveAndMaybePublish(Number(postId), opts.edit ?? null);
-    console.log(`[devlog] Post #${post.id} is now ${post.status}.`);
-    console.log(`\n${post.edited_content || post.content}\n`);
+    try {
+      const post = await approveAndMaybePublish(Number(postId), opts.edit ?? null);
+      console.log(`[devlog] Post #${post.id} is now ${post.status}.`);
+      console.log(`\n${post.edited_content || post.content}\n`);
+    } catch (err) {
+      console.error(`[devlog] Post #${postId} failed to publish: ${(err as Error).message}`);
+      process.exit(1);
+    }
   });
 
 program

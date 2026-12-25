@@ -12,6 +12,9 @@ export {
   listPending,
   listAllPosts,
   setPostStatus,
+  updatePostContent,
+  clearPostMedia,
+  setPostMedia,
   listAccounts,
   upsertAccount,
   deleteAccount,
@@ -22,10 +25,13 @@ export type { PostWithRepo, UpsertRepoArgs, CreatePostArgs, UpsertAccountArgs } 
 
 export { loadRepoConfig, writeRepoConfig, DEFAULTS as DEFAULT_REPO_CONFIG } from './config/loadConfig';
 export { resolveProjectName } from './extraction/projectName';
+export { loadEnv } from './config/loadEnv';
 export { installHook } from './hooks/install';
 export { processCommit } from './pipeline';
 export { generateDailySummary } from './daily/summary';
 export type { DailySummaryResult } from './daily/summary';
+export { rewritePost } from './generation/rewritePost';
+export { generateCardImage } from './generation/generateCardImage';
 export { redact, redactKnownNames } from './redaction/redact';
 export { readVoiceRules, writeVoiceRules, listVoiceProfiles, createVoiceProfile, deleteVoiceProfile } from './generation/voiceRules';
 export { extractSnippet } from './generation/extractSnippet';

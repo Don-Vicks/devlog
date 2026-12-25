@@ -5,11 +5,9 @@
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "dev": "npm run build && electron .",
     "package": "npm run build && electron-builder --config=electron-builder.yml --mac --arm64",
     "typecheck": "tsc --noEmit",
-    "start": "electron .",
-    "rebuild-native": "cd ../.. && cd node_modules/better-sqlite3 && rm -rf build && npx node-gyp rebuild --release --target=32.3.3 --arch=arm64 --dist-url=https://electronjs.org/headers"
+    "start": "electron ."
   },
   "dependencies": {
     "@devlog/core": "*",

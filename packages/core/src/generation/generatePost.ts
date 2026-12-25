@@ -72,16 +72,20 @@ Return ONLY the post content, nothing else — no preamble, no explanation, no m
 /**
  * Routes generation based on repo visibility:
  * - private/client -> local Ollama only, nothing leaves the machine
- * - public -> Groq primary (free tier, 30 req/min), Gemini fallback if key is set
+ * - public -> Gemini, with Groq as the fallback; either key works on its own
  */
 export async function routeGeneration(prompt: string, visibility: Visibility): Promise<string> {
-  if (visibility === 'private' || visibility === 'client') {
+  if (visibility !== 'public') {
     return generateWithOllama(prompt);
+  }
+  if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+    throw new Error('No AI key found. Add GEMINI_API_KEY or GROQ_API_KEY to ~/.devlog/.env');
   }
   if (process.env.GEMINI_API_KEY) {
     try {
       return await generateWithGemini(prompt);
     } catch (err) {
+      if (!process.env.GROQ_API_KEY) throw err;
       console.warn(`[devlog] Gemini failed (${(err as Error).message}), falling back to Groq`);
       return generateWithGroq(prompt);
     }

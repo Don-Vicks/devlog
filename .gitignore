@@ -4,3 +4,4 @@ dist/
 *.sqlite
 .DS_Store
 packages/electron/release/
+packages/electron/native/

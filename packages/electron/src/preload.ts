@@ -9,11 +9,16 @@ const devlogAPI = {
       ipcRenderer.invoke('repos:add', { repoPath, config }),
   },
   posts: {
-    listPending: (): Promise<Post[]> => ipcRenderer.invoke('posts:listPending'),
+    listPending: (): Promise<PostWithRepo[]> => ipcRenderer.invoke('posts:listPending'),
     listAll: (): Promise<PostWithRepo[]> => ipcRenderer.invoke('posts:listAll'),
     approve: (id: number, editedContent?: string | null): Promise<Post> =>
       ipcRenderer.invoke('posts:approve', { id, editedContent }),
     reject: (id: number): Promise<Post> => ipcRenderer.invoke('posts:reject', { id }),
+    rewrite: (id: number, instruction: string): Promise<Post> =>
+      ipcRenderer.invoke('posts:rewrite', { id, instruction }),
+    removeMedia: (id: number): Promise<Post> => ipcRenderer.invoke('posts:removeMedia', { id }),
+    generateImage: (id: number): Promise<Post | null> =>
+      ipcRenderer.invoke('posts:generateImage', { id }),
   },
   voice: {
     list: (): Promise<string[]> => ipcRenderer.invoke('voice:list'),

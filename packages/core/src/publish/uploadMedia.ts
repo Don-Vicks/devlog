@@ -1,120 +1,39 @@
 import fetch from 'node-fetch';
 import fs from 'fs';
 
-const X_MEDIA_URL = 'https://upload.twitter.com/1.1/media/upload.json';
+const X_MEDIA_URL = 'https://api.x.com/2/media/upload';
 
 export async function uploadMediaX(accessToken: string, filePath: string): Promise<string> {
-  const mediaData = fs.readFileSync(filePath);
-  const b64 = mediaData.toString('base64');
-
-  const initRes = await fetch(X_MEDIA_URL, {
+  const res = await fetch(X_MEDIA_URL, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
+      'Content-Type': 'application/json',
     },
-    body: new URLSearchParams({
-      command: 'INIT',
-      total_bytes: String(mediaData.length),
-      media_type: 'image/png',
+    body: JSON.stringify({
+      media: fs.readFileSync(filePath).toString('base64'),
       media_category: 'tweet_image',
     }),
   });
 
-  if (!initRes.ok) {
-    throw new Error(`X media init failed (${initRes.status}): ${await initRes.text()}`);
+  if (res.status === 403) {
+    throw new Error(
+      `X refused the image (403). Disconnect and reconnect X in the Accounts tab to allow images, or remove the image from this draft. ${await res.text()}`
+    );
+  }
+  if (!res.ok) {
+    throw new Error(`X image upload failed (${res.status}): ${await res.text()}`);
   }
 
-  const initData = (await initRes.json()) as { media_id_string?: string };
-  const mediaId = initData.media_id_string;
-  if (!mediaId) throw new Error('X media init returned no media_id');
-
-  const appendRes = await fetch(X_MEDIA_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: new URLSearchParams({
-      command: 'APPEND',
-      media_id: mediaId,
-      segment_index: '0',
-      media_data: b64,
-    }),
-  });
-
-  if (!appendRes.ok) {
-    throw new Error(`X media append failed (${appendRes.status}): ${await appendRes.text()}`);
-  }
-
-  const finalizeRes = await fetch(X_MEDIA_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: new URLSearchParams({
-      command: 'FINALIZE',
-      media_id: mediaId,
-    }),
-  });
-
-  if (!finalizeRes.ok) {
-    throw new Error(`X media finalize failed (${finalizeRes.status}): ${await finalizeRes.text()}`);
-  }
-
-  const finalizeData = (await finalizeRes.json()) as {
-    media_id_string?: string;
-    processing_info?: { state?: string; error?: { message?: string } };
-  };
-
-  if (finalizeData.processing_info?.state === 'failed') {
-    throw new Error(`X media processing failed: ${finalizeData.processing_info.error?.message || 'unknown'}`);
-  }
-
-  if (finalizeData.processing_info?.state === 'in_progress') {
-    await pollXMediaProcessing(accessToken, mediaId);
-  }
-
-  return mediaId;
-}
-
-async function pollXMediaProcessing(accessToken: string, mediaId: string): Promise<void> {
-  for (let i = 0; i < 10; i++) {
-    await new Promise((r) => setTimeout(r, 1000));
-
-    const statusRes = await fetch(X_MEDIA_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({
-        command: 'STATUS',
-        media_id: mediaId,
-      }),
-    });
-
-    if (!statusRes.ok) continue;
-
-    const statusData = (await statusRes.json()) as {
-      processing_info?: { state?: string; error?: { message?: string } };
-    };
-
-    const state = statusData.processing_info?.state;
-    if (state === 'succeeded') return;
-    if (state === 'failed') {
-      throw new Error(`X media processing failed: ${statusData.processing_info?.error?.message || 'unknown'}`);
-    }
-  }
-
-  throw new Error('X media processing timed out');
+  const data = (await res.json()) as { data?: { id?: string } };
+  if (!data.data?.id) throw new Error('X image upload returned no media id');
+  return data.data.id;
 }
 
 interface LinkedInUploadResponse {
   value: {
     uploadMechanism: {
-      'com.linkedin.digitalmedia.upload.MediaUploadHttpRequest': {
+      'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest': {
         uploadUrl: string;
         mediaArtifact: string;
       };
@@ -150,7 +69,7 @@ export async function uploadMediaLinkedIn(accessToken: string, personId: string,
   }
 
   const registerData = (await registerRes.json()) as LinkedInUploadResponse;
-  const uploadUrl = registerData.value.uploadMechanism['com.linkedin.digitalmedia.upload.MediaUploadHttpRequest'].uploadUrl;
+  const uploadUrl = registerData.value.uploadMechanism['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'].uploadUrl;
   const assetUrn = registerData.value.asset;
 
   const fileData = fs.readFileSync(filePath);

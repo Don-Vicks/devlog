@@ -1,37 +1,21 @@
 # devlog troubleshooting guide
 
+## No draft after a commit
+
+Look at the end of the log. Every commit writes its result there:
+
+```bash
+tail -20 ~/.devlog/hook.log
+```
+
+---
+
 ## better-sqlite3: NODE_MODULE_VERSION mismatch
 
-```
-Error: The module was compiled against a different Node.js version
-using NODE_MODULE_VERSION 137. This version of Node.js requires
-NODE_MODULE_VERSION 128.
-```
+The git hook and the app use different builds of SQLite.
 
-**Why:** Two different Node versions exist on your machine:
-- **System Node** (v24, MODULE_VERSION 137) — runs the CLI and git hook
-- **Electron's internal Node** (v32, MODULE_VERSION 128) — runs the tray app
-
-The `better-sqlite3` native binary only works with one version at a time. Switching between CLI and Electron requires a rebuild.
-
-**Fix for CLI** (after `npm install` or `npm run build`):
-```bash
-cd node_modules/better-sqlite3 && rm -rf build && npx node-gyp rebuild --release
-```
-
-**Fix for Electron dev mode** (`npm run dev`):
-```bash
-cd node_modules/better-sqlite3 && rm -rf build && \
-  npx node-gyp rebuild --release --target=32.3.3 --arch=arm64 \
-  --dist-url=https://electronjs.org/headers
-```
-
-The `dev.sh` script handles this automatically before launching Electron.
-
-**Fix for packaging** (`npm run package`):
-electron-builder handles this — it runs `@electron/rebuild` automatically during the build. No manual step needed.
-
-**Pro tip:** Use `npm run cli` for CLI work (always has system Node build) and `npm run dev` for the tray app (rebuilds for Electron). Don't expect both to work simultaneously without rebuilding.
+- **In the app:** delete `packages/electron/native`, then run `npm run dev` again.
+- **In the terminal or `hook.log`:** run `npm rebuild better-sqlite3`. This is usually needed after you change your Node version.
 
 ---
 
@@ -83,17 +67,11 @@ electron-builder handles this — it runs `@electron/rebuild` automatically duri
 
 ---
 
-## X API posts fail with 403
+## Posting to X fails
 
-**Symptom:** X posts fail, especially after the first successful post
-
-**Cause:** The X API free tier ($0/month) is **write-only**. You cannot:
-- `GET /2/users/me` (handle falls back to `"me"`)
-- Post tweets (requires Basic tier at $200/month or pay-per-use)
-
-You'll see errors like `403 Forbidden` or `Rate limit exceeded` on free tier.
-
-**Fix:** Upgrade to Basic tier ($200/month) at https://developer.x.com/en/portal/dashboard. After upgrading, the OAuth flow remains the same.
+- **402 or a credits error:** X charges for posts made through its API. Add credits in the [X Developer Console](https://console.x.com), and see [current prices](https://docs.x.com/x-api/getting-started/pricing). A post with a link costs more.
+- **403 when the post has an image:** your account was connected before Devlog asked for image access. Disconnect and reconnect X in the Accounts tab, or remove the image.
+- **403 on every post:** set your X app's permissions to "Read and write", then reconnect.
 
 ---
 
@@ -141,40 +119,25 @@ npm run package
 
 ## `git commit` hangs or is slow
 
-**Symptom:** `git commit` takes 30+ seconds
+Hooks installed by older versions held the commit open until the draft was written. Reinstall it:
 
-**Cause:** The post-commit hook runs the AI generation pipeline (Groq API). If Groq is rate-limited, the hook waits for a response.
-
-**Fix:** Run `git commit` with `--no-verify` to skip the hook:
-```bash
-git commit -m "message" --no-verify
-```
-
-If you want to temporarily disable the hook:
-```bash
-chmod -x .git/hooks/post-commit
-```
-
-To re-enable:
 ```bash
 npm run cli install /path/to/repo
 ```
 
+To turn the hook off for a repo:
+
+```bash
+chmod -x .git/hooks/post-commit
+```
+
 ---
 
-## Groq API rate limited (429)
+## AI errors
 
-**Symptom:** Pipeline fails with `Groq API error: 429 Rate limit reached`
-
-**Free tier limits:** 30 requests/min, 100K tokens/day (TPD).
-
-**Fix:**
-- Wait until the rate limit resets (usually ~30 min for TPD limit)
-- Upgrade to paid tier at https://console.groq.com/settings/billing
-- Or set `GEMINI_API_KEY` as fallback:
-  ```
-  GEMINI_API_KEY=your_key_here
-  ```
+- **404 or "model not found":** the provider retired that model. Set `GEMINI_MODEL`, `GROQ_MODEL` or `OLLAMA_MODEL` in `~/.devlog/.env` to a current one.
+- **401 or 403:** the key is wrong or no longer active. Create a new one.
+- **429:** you hit the provider's limit. Wait, or add the other provider's key as a backup.
 
 ---
 
@@ -198,20 +161,8 @@ rm ~/.devlog/devlog.sqlite
 
 ## `npm run rebuild-native` fails
 
-**Symptom:** node-gyp errors during native module rebuild
+It downloads a ready-made build, and compiles one if there isn't any. Compiling needs the Xcode Command Line Tools:
 
-**Causes:**
-1. **Missing Xcode Command Line Tools:**
-   ```bash
-   xcode-select --install
-   ```
-
-2. **Wrong Node version** — The rebuild target must match Electron's version:
-   ```bash
-   cd node_modules/better-sqlite3 && rm -rf build && \
-   npx node-gyp rebuild --release --target=32.3.3 --arch=arm64 \
-   --dist-url=https://electronjs.org/headers
-   ```
-   Check `packages/electron/package.json` for the exact `electron` version.
-
-3. **arm64 vs x64 mismatch** — On Apple Silicon, always use `--arch=arm64`.
+```bash
+xcode-select --install
+```

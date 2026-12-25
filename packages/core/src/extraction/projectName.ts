@@ -39,7 +39,7 @@ function fromReadme(repoPath: string): string | null {
 
 function fromGitRemote(repoPath: string): string | null {
   try {
-    const url = execSync('git remote get-url origin', { cwd: repoPath }).toString().trim();
+    const url = execSync('git remote get-url origin', { cwd: repoPath, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     const match = url.match(/\/([^/]+?)(\.git)?$/);
     return match ? match[1] : null;
   } catch {

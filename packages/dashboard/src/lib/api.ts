@@ -7,10 +7,13 @@ export interface DevlogWindowAPI {
     add: (repoPath: string, config: Partial<RepoConfig>) => Promise<Repo>;
   };
   posts: {
-    listPending: () => Promise<Post[]>;
+    listPending: () => Promise<PostWithRepo[]>;
     listAll: () => Promise<PostWithRepo[]>;
     approve: (id: number, editedContent?: string | null) => Promise<Post>;
     reject: (id: number) => Promise<Post>;
+    rewrite: (id: number, instruction: string) => Promise<Post>;
+    removeMedia: (id: number) => Promise<Post>;
+    generateImage: (id: number) => Promise<Post | null>;
   };
   voice: {
     list: () => Promise<string[]>;
@@ -56,6 +59,9 @@ function getApi(): DevlogWindowAPI {
       listAll: async () => [],
       approve: notConnected as never,
       reject: notConnected as never,
+      rewrite: notConnected as never,
+      removeMedia: notConnected as never,
+      generateImage: notConnected as never,
     },
     voice: {
       list: async () => [],

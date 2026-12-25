@@ -9,7 +9,8 @@ const DB_PATH = path.join(DB_DIR, 'devlog.sqlite');
 
 export function getDb(): Database.Database {
   if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-  const db = new Database(DB_PATH);
+  const nativeBinding = process.env.DEVLOG_SQLITE_BINDING;
+  const db = new Database(DB_PATH, nativeBinding ? { nativeBinding } : {});
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   db.exec(schema);
   return db;
@@ -75,8 +76,18 @@ export function createPost(db: Database.Database, args: CreatePostArgs): Post {
   return db.prepare('SELECT * FROM posts WHERE id = ?').get(info.lastInsertRowid) as Post;
 }
 
-export function listPending(db: Database.Database): Post[] {
-  return db.prepare(`SELECT * FROM posts WHERE status = 'pending' ORDER BY created_at ASC`).all() as Post[];
+export function listPending(db: Database.Database): PostWithRepo[] {
+  return db
+    .prepare(
+      `
+      SELECT posts.*, repos.display_name AS repo_display_name
+      FROM posts
+      JOIN repos ON repos.id = posts.repo_id
+      WHERE posts.status = 'pending'
+      ORDER BY posts.created_at DESC, posts.id DESC
+    `
+    )
+    .all() as PostWithRepo[];
 }
 
 /**
@@ -107,6 +118,39 @@ export function listAllPosts(db: Database.Database, limit = 200): PostWithRepo[]
     .all(limit) as PostWithRepo[];
 }
 
+export function updatePostContent(
+  db: Database.Database,
+  id: number,
+  content: string,
+  threadParts?: string[] | null
+): Post {
+  db.prepare('UPDATE posts SET content = ?, thread_parts = ?, edited_content = NULL WHERE id = ?').run(
+    content,
+    threadParts && threadParts.length ? JSON.stringify(threadParts) : null,
+    id
+  );
+  return db.prepare('SELECT * FROM posts WHERE id = ?').get(id) as Post;
+}
+
+export function clearPostMedia(db: Database.Database, id: number): Post {
+  db.prepare('UPDATE posts SET media_path = NULL WHERE id = ?').run(id);
+  return db.prepare('SELECT * FROM posts WHERE id = ?').get(id) as Post;
+}
+
+export function setPostMedia(db: Database.Database, id: number, mediaPath: string): Post {
+  db.prepare('UPDATE posts SET media_path = ? WHERE id = ?').run(mediaPath, id);
+  return db.prepare('SELECT * FROM posts WHERE id = ?').get(id) as Post;
+}
+
+/** True while a draft that could still be published points at this file. */
+export function isMediaInUse(db: Database.Database, mediaPath: string): boolean {
+  return Boolean(
+    db
+      .prepare(`SELECT 1 FROM posts WHERE media_path = ? AND status IN ('pending', 'approved', 'failed') LIMIT 1`)
+      .get(mediaPath)
+  );
+}
+
 export function setPostStatus(
   db: Database.Database,
   id: number,
@@ -132,8 +176,25 @@ export function setPostStatus(
   return db.prepare('SELECT * FROM posts WHERE id = ?').get(id) as Post;
 }
 
-export function recentVoiceExamples(db: Database.Database, limit = 5): VoiceExample[] {
-  return db.prepare(`SELECT * FROM voice_examples ORDER BY created_at DESC LIMIT ?`).all(limit) as VoiceExample[];
+/**
+ * Public drafts go to a cloud model, so they only learn from public repos.
+ * Private and client drafts stay on this machine and can learn from everything.
+ */
+export function recentVoiceExamples(db: Database.Database, visibility: Visibility, limit = 5): VoiceExample[] {
+  const publicOnly = visibility === 'public' ? `WHERE repos.visibility = 'public'` : '';
+  return db
+    .prepare(
+      `
+      SELECT voice_examples.*
+      FROM voice_examples
+      JOIN posts ON posts.id = voice_examples.post_id
+      JOIN repos ON repos.id = posts.repo_id
+      ${publicOnly}
+      ORDER BY voice_examples.created_at DESC, voice_examples.id DESC
+      LIMIT ?
+    `
+    )
+    .all(limit) as VoiceExample[];
 }
 
 export interface UpsertAccountArgs {

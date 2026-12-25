@@ -1,6 +1,7 @@
 import fetch from 'node-fetch';
 
-const MODEL = 'gemini-1.5-flash';
+// Google keeps this alias pointed at its current Flash model, so it survives model shutdowns.
+const DEFAULT_MODEL = 'gemini-flash-latest';
 
 interface GeminiResponse {
   candidates?: Array<{
@@ -13,10 +14,10 @@ export async function generateWithGemini(prompt: string): Promise<string> {
   if (!key) throw new Error('GEMINI_API_KEY not set');
 
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${key}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || DEFAULT_MODEL}:generateContent`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
     }
   );

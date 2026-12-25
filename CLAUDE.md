@@ -18,7 +18,9 @@ Monorepo with three packages:
 npm run dev              # Full dev: builds all, starts Vite, launches Electron
 npm run build            # Production build (core → dashboard → electron)
 npm run typecheck        # Build + typecheck all packages
-npm run rebuild-native   # Rebuild better-sqlite3 for Electron's Node version
+npm test                 # Privacy, redaction, posting and hook tests (fake network)
+npm run cli <command>    # Run the devlog command line
+npm run rebuild-native   # Fetch the better-sqlite3 build Electron needs
 ```
 
 ## Data flow
@@ -60,22 +62,22 @@ git commit → post-commit hook → cli process-commit → pipeline.ts
 | Platform | Auth | Posting | Threads |
 |----------|------|---------|---------|
 | X (Twitter) | OAuth 2.0 + PKCE | v2 API | Yes (reply chain) |
-| LinkedIn | OAuth 2.0 + PKCE | UGC Posts API | No (single posts) |
+| LinkedIn | OAuth 2.0 | UGC Posts API | No (single posts) |
 | Facebook | Not implemented | — | — |
 | Instagram | Not implemented | — | — |
 
 ## AI routing
 
-- **Public repos:** Groq llama-3.3-70b (free, 30 req/min) → Gemini Flash fallback if key is set
-- **Private/client repos:** Local Ollama only (nothing leaves the machine)
+- **Public repos:** Gemini Flash → Groq fallback. Either key works alone. Models can be changed with `GEMINI_MODEL`, `GROQ_MODEL`, `OLLAMA_MODEL`
+- **Private/client repos:** Local Ollama only. A missing `.devlog.yml` means private; an invalid one throws. Never fall back to public
 
 ## Env vars
 
-See `.env` at the repo root. Minimum for generation: `GROQ_API_KEY` (free at console.groq.com). For X posting: add `X_CLIENT_ID`. For LinkedIn: add `LINKEDIN_CLIENT_ID` + `LINKEDIN_CLIENT_SECRET`. For Telegram bot: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`.
+See `packages/core/.env.example`. Minimum for generation: `GEMINI_API_KEY` or `GROQ_API_KEY`. For X posting: add `X_CLIENT_ID` + `X_CLIENT_SECRET`. For LinkedIn: add `LINKEDIN_CLIENT_ID` + `LINKEDIN_CLIENT_SECRET`. For Telegram bot: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`.
 
 ## Gotchas
 
-- `npm run rebuild-native` after installing or updating `electron` — native modules must match Electron's Node version.
-- The git hook runs `process-commit` in the background (`&`). Errors go to the terminal but don't block commits.
+- Electron and system Node need different `better-sqlite3` builds. `scripts/electron-native.cjs` keeps Electron's in `packages/electron/native`; don't rebuild the one in `node_modules` for Electron.
+- The git hook runs `process-commit` in the background and logs to `~/.devlog/hook.log`. It must not hold the commit's output open.
 - LinkedIn tokens can't be auto-refreshed. When expired, the user must reconnect in the Accounts tab.
 - Schema changes via `CREATE TABLE IF NOT EXISTS` won't add columns to existing tables. Existing DBs need manual `ALTER TABLE` or a fresh `~/.devlog/devlog.sqlite`.

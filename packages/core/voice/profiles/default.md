@@ -1,4 +1,4 @@
-# Voice Rules — Don Vicks
+# Voice Rules — Default
 
 This is a daily build log. Not an announcement. Not a product update. A raw, honest log of what was built, what went wrong, and what was learned.
 

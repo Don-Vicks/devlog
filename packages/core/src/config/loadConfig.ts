@@ -1,11 +1,14 @@
 import fs from 'fs';
 import path from 'path';
 import yaml from 'js-yaml';
-import { RepoConfig } from '../types';
+import { RepoConfig, Visibility } from '../types';
+
+const VISIBILITIES: Visibility[] = ['public', 'private', 'client'];
 
 const DEFAULTS: RepoConfig = {
   project_name: null,
-  visibility: 'public',
+  // Private unless the repo says otherwise: a missing file must never send code to the cloud.
+  visibility: 'private',
   project_tag: null,
   voice_profile: 'default',
   platforms: ['x'],
@@ -15,14 +18,19 @@ export function loadRepoConfig(repoPath: string): RepoConfig {
   const configPath = path.join(repoPath, '.devlog.yml');
   if (!fs.existsSync(configPath)) return { ...DEFAULTS };
 
+  let parsed: Partial<RepoConfig>;
   try {
-    const raw = fs.readFileSync(configPath, 'utf8');
-    const parsed = (yaml.load(raw) as Partial<RepoConfig>) || {};
-    return { ...DEFAULTS, ...parsed };
+    parsed = (yaml.load(fs.readFileSync(configPath, 'utf8')) as Partial<RepoConfig>) || {};
   } catch (err) {
-    console.warn(`[devlog] Failed to parse .devlog.yml at ${configPath}: ${(err as Error).message}`);
-    return { ...DEFAULTS };
+    throw new Error(`Could not read ${configPath}: ${(err as Error).message}`);
   }
+
+  const config = { ...DEFAULTS, ...parsed };
+  config.visibility = String(config.visibility).trim().toLowerCase() as Visibility;
+  if (!VISIBILITIES.includes(config.visibility)) {
+    throw new Error(`${configPath}: visibility must be public, private or client, not "${config.visibility}"`);
+  }
+  return config;
 }
 
 /**

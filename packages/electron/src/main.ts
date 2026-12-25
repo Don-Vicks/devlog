@@ -1,25 +1,20 @@
 import { app, BrowserWindow, Tray, Menu, nativeImage } from 'electron';
 import path from 'path';
-import dotenv from 'dotenv';
 import chokidar from 'chokidar';
 import os from 'os';
 import fs from 'fs';
 import { registerIpcHandlers } from './ipc/handlers';
-import { getDb, listPending } from '@devlog/core';
+import { getDb, listPending, loadEnv } from '@devlog/core';
 import { findProjectRoot, getDashboardPath } from './paths';
 
 const isDev = !app.isPackaged;
 const projectRoot = isDev ? findProjectRoot(__dirname) : process.resourcesPath;
 
-// Match CLI behavior: ~/.devlog/.env takes priority
-const userEnv = path.join(os.homedir(), '.devlog', '.env');
-if (fs.existsSync(userEnv)) {
-  dotenv.config({ path: userEnv, override: false });
-} else if (!isDev) {
-  // Packaged: no project root .env to fall back to
-} else {
-  dotenv.config({ path: path.join(projectRoot, '.env'), override: false });
-}
+loadEnv();
+
+// From source, Electron needs its own SQLite build (see scripts/electron-native.cjs).
+const devSqlite = path.join(projectRoot, 'packages', 'electron', 'native', 'better_sqlite3.node');
+if (isDev && fs.existsSync(devSqlite)) process.env.DEVLOG_SQLITE_BINDING = devSqlite;
 
 let tray: Tray | null = null;
 let dashboardWindow: BrowserWindow | null = null;

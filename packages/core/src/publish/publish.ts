@@ -1,6 +1,6 @@
-import { getDb, setPostStatus, listRepos, getAccount } from '../db';
-import { Post } from '../types';
-import { postToX } from './postToX';
+import { getDb, setPostStatus, listRepos, getAccount, isMediaInUse } from '../db';
+import { Platform, Post } from '../types';
+import { getXAccessToken, postToX } from './postToX';
 import { postToLinkedIn } from './postToLinkedIn';
 import { uploadMediaX, uploadMediaLinkedIn } from './uploadMedia';
 import keytar from 'keytar';
@@ -8,6 +8,13 @@ import { cleanupScreenshot } from '../generation/renderSnippet';
 import fetch from 'node-fetch';
 
 const SERVICE = 'devlog';
+
+async function getToken(platform: Platform): Promise<string | null> {
+  const db = getDb();
+  const account = getAccount(db, platform);
+  db.close();
+  return account ? keytar.getPassword(SERVICE, account.token_ref) : null;
+}
 
 /**
  * get the LinkedIn person ID (sub from userinfo) so we can upload media
@@ -26,76 +33,84 @@ async function getLinkedInPersonId(token: string): Promise<string | null> {
   }
 }
 
-export async function approveAndMaybePublish(postId: number, editedContent: string | null = null): Promise<Post> {
-  const db = getDb();
-  const post = setPostStatus(db, postId, 'approved', editedContent);
-  const repo = listRepos(db).find((row) => row.id === post.repo_id);
-  if (!repo) {
-    db.close();
-    return post;
+function withEdits(post: Post): Post {
+  if (!post.edited_content) return post;
+  if (!post.thread_parts) return { ...post, content: post.edited_content };
+
+  // The dashboard only edits the first part of a thread.
+  const [, ...rest] = JSON.parse(post.thread_parts) as string[];
+  return {
+    ...post,
+    content: post.edited_content,
+    thread_parts: JSON.stringify([post.edited_content, ...rest]),
+  };
+}
+
+async function publishToX(post: Post): Promise<boolean> {
+  let mediaIds: string[] | undefined;
+  if (post.media_path) {
+    mediaIds = [await uploadMediaX(await getXAccessToken(), post.media_path)];
   }
+  await postToX(post, mediaIds);
+  return Boolean(mediaIds);
+}
 
-  const platforms = JSON.parse(repo.platforms || '[]') as string[];
-  const canAutoPost = repo.visibility === 'public' && platforms.length > 0;
-
-  if (!canAutoPost) {
-    db.close();
-    return post;
-  }
-
-  const postErrors: string[] = [];
-  let mediaConsumed = false;
-
-  for (const platform of platforms) {
-    try {
-      if (platform === 'x') {
-        let mediaIds: string[] | undefined;
-        if (post.media_path && !mediaConsumed) {
-          const account = getAccount(db, 'x');
-          if (account) {
-            const token = await keytar.getPassword(SERVICE, account.token_ref);
-            if (token) {
-              mediaIds = [await uploadMediaX(token, post.media_path)];
-              mediaConsumed = true;
-            }
-          }
-        }
-        await postToX(post, mediaIds);
-      } else if (platform === 'linkedin') {
-        let mediaUrn: string | undefined;
-        if (post.media_path && !mediaConsumed) {
-          const account = getAccount(db, 'linkedin');
-          if (account) {
-            const token = await keytar.getPassword(SERVICE, account.token_ref);
-            if (token) {
-              const personId = await getLinkedInPersonId(token);
-              if (personId) {
-                mediaUrn = await uploadMediaLinkedIn(token, personId, post.media_path);
-                mediaConsumed = true;
-              }
-            }
-          }
-        }
-        await postToLinkedIn(post, mediaUrn);
-      }
-    } catch (err) {
-      postErrors.push(`${platform}: ${(err as Error).message}`);
+async function publishToLinkedIn(post: Post): Promise<boolean> {
+  let mediaUrn: string | undefined;
+  if (post.media_path) {
+    const token = await getToken('linkedin');
+    const personId = token ? await getLinkedInPersonId(token) : null;
+    if (token && personId) {
+      mediaUrn = await uploadMediaLinkedIn(token, personId, post.media_path);
     }
   }
+  await postToLinkedIn(post, mediaUrn);
+  return Boolean(mediaUrn);
+}
 
-  if (postErrors.length === platforms.length) {
-    console.error('[devlog] Auto-post failed on all platforms:', postErrors.join('; '));
-    const failed = setPostStatus(db, postId, 'failed', editedContent);
+const PUBLISHERS: Partial<Record<Platform, (post: Post) => Promise<boolean>>> = {
+  x: publishToX,
+  linkedin: publishToLinkedIn,
+};
+
+/**
+ * Every platform gets its own draft, so approving one publishes to that
+ * draft's platform only.
+ */
+export async function approveAndMaybePublish(postId: number, editedContent: string | null = null): Promise<Post> {
+  const db = getDb();
+  const post: Post | undefined = setPostStatus(db, postId, 'approved', editedContent);
+  if (!post) {
     db.close();
-    return failed;
+    throw new Error(`Draft #${postId} not found`);
+  }
+  const repo = listRepos(db).find((row) => row.id === post.repo_id);
+  const platforms = JSON.parse(repo?.platforms || '[]') as Platform[];
+  const publish = PUBLISHERS[post.platform];
+
+  if (repo?.visibility !== 'public' || !platforms.includes(post.platform) || !publish) {
+    db.close();
+    return post;
   }
 
-  // Only clean up media after successful posting
-  if (mediaConsumed && post.media_path) {
-    cleanupScreenshot(post.media_path);
+  let mediaUploaded: boolean;
+  try {
+    mediaUploaded = await publish(withEdits(post));
+  } catch (err) {
+    const message = `${post.platform}: ${(err as Error).message}`;
+    console.error(`[devlog] Auto-post failed for ${post.platform} post #${postId}:`, message);
+    setPostStatus(db, postId, 'failed', editedContent);
+    db.close();
+    throw new Error(message);
   }
 
   const posted = setPostStatus(db, postId, 'posted', editedContent);
+
+  // Drafts from the same commit share one screenshot.
+  if (mediaUploaded && post.media_path && !isMediaInUse(db, post.media_path)) {
+    cleanupScreenshot(post.media_path);
+  }
+
   db.close();
   return posted;
 }

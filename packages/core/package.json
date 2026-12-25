@@ -11,8 +11,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && mkdir -p dist/db && cp src/db/schema.sql dist/db/schema.sql",
     "watch": "tsc -p tsconfig.json --watch",
-    "dev": "ts-node-dev --respawn src/cli.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test \"test/*.test.cjs\""
   },
   "dependencies": {
     "better-sqlite3": "^11.3.0",

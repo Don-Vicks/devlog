@@ -1,72 +1,115 @@
-# devlog (monorepo)
+# devlog
 
-Automated build-in-public tool: watches your repos, turns commits into on-brand social post drafts, redacts secrets automatically, and gives you a dashboard to review/approve/manage everything. Electron shell, background daemon, and dashboard live together here as npm workspaces.
+**You commit. It writes the post.**
 
-## Structure
+Devlog is a Mac app that watches your git repos. Each time you commit, it reads the change, drafts a post for X or LinkedIn in your writing style, and waits for you to approve it. Nothing goes out without you.
 
-```
-devlog-monorepo/
-  package.json              root scripts (build/typecheck everything)
-  tsconfig.base.json          shared TS config extended by every package
-  packages/
-    core/                    @devlog/core — daemon logic, CLI, SQLite, redaction, AI generation
-    electron/                @devlog/electron — tray app, dashboard window, IPC bridge
-    dashboard/               @devlog/dashboard — React UI (Queue/Repos/History/Voice/Accounts)
-```
+![The devlog film: a commit becomes a draft, then a post](docs/images/devlog-film.gif)
 
-**Dependency direction:** `dashboard` and `electron` both import types and functions from `core` (via `@devlog/core`, workspace-linked). `core` has zero dependency on the other two — it works standalone as a CLI, exactly as it did before the Electron shell existed.
+## Why I built it
 
-## First-time setup
+Every developer hears the same advice: build in public. I would spend the day shipping, then sit down at night to post about it and hit a wall. Most days I posted nothing.
+
+But the story was already written down, in my commits. Devlog starts there.
+
+![The review queue with sample drafts](docs/images/queue.png)
+
+## What it does
+
+- **Drafts from commits.** A git hook picks up each commit. X and LinkedIn each get their own draft, and bigger commits become X threads.
+- **Sounds like you.** You set the voice rules, and it learns from the edits you make before approving.
+- **You approve everything.** Approve, edit, reject or rewrite in the app, the terminal or Telegram.
+- **Posts for you.** Connect X or LinkedIn and approved drafts from public repos go straight out. Login tokens stay in your Mac's keychain.
+- **Adds a picture.** It can turn the best few lines of a commit into a code image, or make a simple text card.
+- **Sums up the day.** `npm run cli daily` turns a day of commits into one draft.
+
+## Your code and your privacy
+
+You choose how each repo is treated in its `.devlog.yml`:
+
+| Repo | What the AI reads | Which AI |
+|---|---|---|
+| `public` | Commit message and code changes, with common kinds of keys and passwords removed first | Gemini, with Groq as backup |
+| `private` or `client` | Commit message and file names, never the code | Ollama, on your own machine |
+
+- A repo with no `.devlog.yml` is treated as private. A mistake in the file stops the draft; it never falls back to public.
+- Edits you make to private drafts are never used as examples for the cloud AI.
+- Drafts from private repos are never posted for you.
+- Secret removal works by matching known patterns, so it can miss an unusual one. Read each draft before you approve it.
+- If you turn on Telegram, draft text is sent there, including drafts from private repos.
+
+## Try it
+
+You need a Mac, [Node.js](https://nodejs.org) 20 or newer, and git. There is no installer yet, so it runs from source.
+
+**1. Get it running**
 
 ```bash
-npm install          # installs all three packages, links @devlog/core via workspaces
-npm run build         # builds core -> dashboard -> electron, in that order (order matters — see below)
-cp packages/core/.env.example packages/core/.env
-# edit packages/core/.env — add GEMINI_API_KEY at minimum
+git clone https://github.com/Don-Vicks/devlog.git
+cd devlog
+npm install
+npm run build
 ```
 
-**Why build order matters:** `@devlog/electron` and `@devlog/dashboard` both resolve `@devlog/core`'s compiled `dist/index.d.ts` for types. If you run `npm run typecheck` or `npm run build` on electron/dashboard before core has been built at least once, it'll fail with "Cannot find module '@devlog/core'". The root `build` and `typecheck` scripts already handle this ordering — always prefer running them from the repo root rather than inside individual packages the first time.
+**2. Add an AI key**
 
-## Running it
-
-**As a CLI only** (no Electron, exactly like the original standalone tool):
 ```bash
-node packages/core/dist/cli.js install /path/to/your/repo
-cp packages/core/devlog.config.example.yml /path/to/your/repo/.devlog.yml
-# edit .devlog.yml, then commit something in that repo
-node packages/core/dist/cli.js queue
+mkdir -p ~/.devlog
+cp packages/core/.env.example ~/.devlog/.env
 ```
 
-**As the Electron app** (dashboard + tray):
+Open `~/.devlog/.env` and add a [Gemini key](https://aistudio.google.com/apikey) or a [Groq key](https://console.groq.com/keys). One is enough. Code images need the Groq key.
+
+For private repos, install [Ollama](https://ollama.com) and run `ollama pull llama3.1:8b`. No key needed.
+
+**3. Watch a repo**
+
 ```bash
-npm run build              # build everything first
-npm run electron:dev        # launches the Electron shell pointing at the built dashboard
+npm run cli install /path/to/your/repo
 ```
 
-**Dashboard alone, in a browser tab, for UI iteration** (no Electron, no IPC — uses a stub API that no-ops writes):
+It asks for a name, whether the repo is public or private, and where you post.
+
+**4. Open the app and commit something**
+
 ```bash
-npm run dashboard:dev
-# open http://localhost:5173
+npm run dev
 ```
 
-## What's real vs. scaffolded
+Your draft shows up in the queue. If it doesn't, look in `~/.devlog/hook.log`.
 
-**Fully working, tested end-to-end:**
-- Git hook install + commit extraction + visibility-aware redaction + AI generation routing (Gemini → Groq fallback → local Ollama for private/client repos)
-- SQLite storage: repos, posts, voice examples, engagement (schema only for engagement — no puller yet)
-- CLI: `install`, `process-commit`, `queue`, `approve`, `reject`, `repos`
-- Electron main process: tray icon with live pending-count tooltip, dashboard window, chokidar watcher pushing `devlog:db-changed` IPC events when the SQLite file changes
-- IPC bridge: `repos:list/add/pickFolder`, `posts:listPending/listAll/approve/reject`, `voice:read/write` — all wired to real `@devlog/core` functions, verified by direct invocation (not mocked)
-- Dashboard: all five views (Queue, Repos, History, Voice, Accounts) build and type-check clean, calling the real API surface via `window.devlogAPI`
+**5. Connect your accounts (optional)**
 
-**Intentionally not built yet** (next phases):
-- Real OAuth to X/LinkedIn/Meta — the Accounts view is a deliberately honest placeholder UI; every "Connect" button is disabled with an explanatory note
-- Auto-posting — currently ends at "approve in the dashboard, copy the text yourself"
-- Engagement metrics puller — schema exists, nothing populates it yet
-- Packaged `.app`/`.dmg` build (electron-builder config) — currently runs via `npm run electron:dev`, not yet packaged for distribution
+The Accounts tab walks you through it. You need your own X or LinkedIn developer app, and X charges for posts made through its API. Without a connected account, approve a draft and copy the text yourself.
 
-## Notes on Electron specifics
+## From the terminal
 
-- `packages/electron/src/main.ts` creates a single dashboard `BrowserWindow` and a menu-bar `Tray`. Closing the window hides it rather than quitting — the tray controls the app's actual lifecycle, matching the "always running in the background" requirement.
-- `packages/electron/src/preload.ts` is the only bridge between the renderer (dashboard) and Node/Electron APIs, via `contextBridge`. The dashboard never touches SQLite or the filesystem directly.
-- The tray icon in `main.ts` uses a placeholder (`nativeImage.createFromNamedImage`) — swap in a real `.png`/`.icns` asset before shipping.
+```bash
+npm run cli queue                          # see waiting drafts
+npm run cli approve 3                      # approve draft 3
+npm run cli -- approve 3 -e "New text"     # edit, then approve
+npm run cli reject 3
+npm run cli retry 3                        # put a failed post back in the queue
+npm run cli daily                          # one draft for today's work
+npm run cli bot                            # review from Telegram
+```
+
+## Not done yet
+
+- A packaged app you can download
+- Facebook and Instagram
+- Learning from how your posts perform
+
+## Inside
+
+| Package | What it is |
+|---|---|
+| [`packages/core`](packages/core) | Git hook, AI drafting, secret removal, posting, command line |
+| [`packages/electron`](packages/electron) | The Mac app and menu bar icon |
+| [`packages/dashboard`](packages/dashboard) | The screens, in React |
+
+`npm test` checks the privacy rules, secret removal and posting against a fake network. More detail: [setup](docs/CONFIGURATION_AND_SETUP.md), [architecture](docs/ARCHITECTURE.md), [troubleshooting](docs/TROUBLESHOOTING.md).
+
+## License
+
+[MIT](LICENSE). Built by [Victor Shallangwa](https://github.com/Don-Vicks).

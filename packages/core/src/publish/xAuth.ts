@@ -7,9 +7,9 @@ import { getDb, listAccounts, deleteAccount, upsertAccount } from '../db';
 import { Account, OAuthTokenSet, Platform } from '../types';
 
 const SERVICE = 'devlog';
-const X_AUTHORIZE_URL = 'https://twitter.com/i/oauth2/authorize';
-const X_TOKEN_URL = 'https://api.twitter.com/2/oauth2/token';
-const X_USER_URL = 'https://api.twitter.com/2/users/me';
+const X_AUTHORIZE_URL = 'https://x.com/i/oauth2/authorize';
+const X_TOKEN_URL = 'https://api.x.com/2/oauth2/token';
+const X_USER_URL = 'https://api.x.com/2/users/me';
 
 function base64Url(input: Buffer): string {
   return input
@@ -24,6 +24,15 @@ function createPkcePair(): { verifier: string; challenge: string; state: string 
   const challenge = base64Url(crypto.createHash('sha256').update(verifier).digest());
   const state = base64Url(crypto.randomBytes(16));
   return { verifier, challenge, state };
+}
+
+/** Apps with a client secret must send it on every token request, refreshes included. */
+export function xTokenHeaders(clientId: string, clientSecret?: string): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  if (clientSecret) {
+    headers['Authorization'] = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
+  }
+  return headers;
 }
 
 async function exchangeCode(args: {
@@ -41,15 +50,9 @@ async function exchangeCode(args: {
     code_verifier: args.codeVerifier,
   });
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
-  if (args.clientSecret) {
-    const token = Buffer.from(`${args.clientId}:${args.clientSecret}`).toString('base64');
-    headers['Authorization'] = `Basic ${token}`;
-  }
-
   const res = await fetch(X_TOKEN_URL, {
     method: 'POST',
-    headers,
+    headers: xTokenHeaders(args.clientId, args.clientSecret),
     body,
   });
 
@@ -84,7 +87,7 @@ export async function connectXAccount(args: {
 }): Promise<Account> {
   const { verifier, challenge, state } = createPkcePair();
   const redirectUri = `http://127.0.0.1:${args.callbackPort}/callback`;
-  const scope = ['tweet.read', 'tweet.write', 'users.read', 'offline.access'].join(' ');
+  const scope = ['tweet.read', 'tweet.write', 'users.read', 'media', 'offline.access'].join(' ');
   const authorizeUrl = new URL(X_AUTHORIZE_URL);
   authorizeUrl.searchParams.set('response_type', 'code');
   authorizeUrl.searchParams.set('client_id', args.clientId);

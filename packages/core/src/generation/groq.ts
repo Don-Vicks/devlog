@@ -1,6 +1,10 @@
 import fetch from 'node-fetch';
 
-const MODEL = 'llama-3.3-70b-versatile';
+const DEFAULT_MODEL = 'openai/gpt-oss-120b';
+
+export function groqModel(): string {
+  return process.env.GROQ_MODEL || DEFAULT_MODEL;
+}
 
 interface GroqResponse {
   choices?: Array<{ message?: { content?: string } }>;
@@ -17,7 +21,7 @@ export async function generateWithGroq(prompt: string): Promise<string> {
       Authorization: `Bearer ${key}`,
     },
     body: JSON.stringify({
-      model: MODEL,
+      model: groqModel(),
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.7,
     }),

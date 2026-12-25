@@ -9,7 +9,8 @@ devlog-monorepo/
 │   ├── dashboard/     # React + Vite + Tailwind (tabbed UI: Queue, Repos, History, Voice, Accounts)
 │   └── electron/      # System tray app, IPC bridge
 ├── scripts/
-│   └── dev.sh         # Builds all, starts Vite, rebuilds native modules for Electron, launches
+│   ├── dev.sh         # Builds all, starts Vite, launches Electron
+│   └── electron-native.cjs  # Fetches the SQLite build Electron needs
 └── docs/
     └── ARCHITECTURE.md
 ```
@@ -59,15 +60,15 @@ The dashboard Vite config sets `base: './'` so relative asset paths work under `
 
 ## CLI execution
 
-The post-commit hook calls `node "<cliPath>" process-commit <repoPath> &` (backgrounded).
+The post-commit hook runs `node "<cliPath>" process-commit <repoPath>` in the background and writes to `~/.devlog/hook.log`, so commits never wait for it.
 
 - **Dev:** `cliPath` = `packages/core/dist/cli.js`
 - **Packaged:** `cliPath` = `Resources/core/cli.js` (no Electron needed, runs with system Node)
 - **Install via Dashboard:** `handlers.ts:55` resolves `cliPath` relative to `__dirname` in the ASAR
 
 The CLI is the same code regardless — just compiled JS from `@devlog/core`. The native module (`better-sqlite3`) must match the Node version running it:
-- **System Node (v24, MODULE_VERSION 137):** used by CLI/hook. Rebuilt with plain `node-gyp rebuild`.
-- **Electron (v32, MODULE_VERSION 128):** used by the tray app. Rebuilt with `--target=32.3.3 --dist-url=https://electronjs.org/headers`.
+- **System Node:** the copy in `node_modules`, used by the CLI and hook.
+- **Electron:** from source, a second copy in `packages/electron/native`, passed to core as `DEVLOG_SQLITE_BINDING`.
 
 ## Security boundary (IPC)
 
@@ -93,14 +94,7 @@ Renderer (React)          Preload (contextBridge)     Main Process (Node)
 
 ## Environment variables
 
-Two separate loading paths:
-
-| Context | Load mechanism | Priority |
-|---------|---------------|----------|
-| CLI (git hook) | `loadEnv.ts` | `~/.devlog/.env` → monorepo root `.env` → cwd `.env` |
-| Electron (tray) | `main.ts` `rootPath('.env')` | 3 levels up from `Resources/` → monorepo root `.env` |
-
-In packaged mode, Electron loads `.env` from 3 directories above `Resources/` (i.e. `/Applications/devlog.app/.env`). The CLI always checks `~/.devlog/.env` first.
+The CLI and the app share `loadEnv.ts`. Earlier files win, and later ones fill in what is missing: `~/.devlog/.env` → project root `.env` → `packages/core/.env` → current folder `.env`.
 
 ## Voice profiles
 
@@ -119,7 +113,7 @@ node cli.js process-commit <repo>
 pipeline.ts:
   1. extractCommitPayload (git diff)
   2. redact (secrets, names)
-  3. generatePost (Groq → Gemini → Ollama)
+  3. generatePost (public: Gemini → Groq, private/client: Ollama)
      → extractSnippet (AI picks best code lines)
      → renderSnippet (sharp SVG→PNG)
   4. createPost (SQLite)

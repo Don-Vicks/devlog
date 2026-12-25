@@ -2,10 +2,11 @@ import fetch from 'node-fetch';
 import keytar from 'keytar';
 import { getDb, getAccount, upsertAccount } from '../db';
 import { Account, Post } from '../types';
+import { xTokenHeaders } from './xAuth';
 
 const SERVICE = 'devlog';
-const TOKEN_URL = 'https://api.twitter.com/2/oauth2/token';
-const TWEET_URL = 'https://api.twitter.com/2/tweets';
+const TOKEN_URL = 'https://api.x.com/2/oauth2/token';
+const TWEET_URL = 'https://api.x.com/2/tweets';
 
 async function refreshAccessToken(account: Account): Promise<Account> {
   if (!account.refresh_token_ref) {
@@ -19,7 +20,7 @@ async function refreshAccessToken(account: Account): Promise<Account> {
 
   const res = await fetch(TOKEN_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: xTokenHeaders(process.env.X_CLIENT_ID || '', process.env.X_CLIENT_SECRET || undefined),
     body: new URLSearchParams({
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
@@ -81,7 +82,8 @@ async function publishTweet(accessToken: string, text: string, replyToId?: strin
   return data.data?.id || '';
 }
 
-export async function postToX(post: Post, mediaIds?: string[]): Promise<string[]> {
+/** Returns a usable access token, refreshing it first when it is about to expire. */
+export async function getXAccessToken(): Promise<string> {
   const db = getDb();
   let account = getAccount(db, 'x');
   db.close();
@@ -98,7 +100,11 @@ export async function postToX(post: Post, mediaIds?: string[]): Promise<string[]
   if (!token) {
     throw new Error('Stored X token not found in keychain');
   }
+  return token;
+}
 
+export async function postToX(post: Post, mediaIds?: string[]): Promise<string[]> {
+  const token = await getXAccessToken();
   const parts = post.thread_parts ? (JSON.parse(post.thread_parts) as string[]) : [post.content];
   const tweetIds: string[] = [];
   let replyToId: string | undefined;

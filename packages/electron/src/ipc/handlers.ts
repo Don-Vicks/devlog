@@ -5,6 +5,8 @@ import {
   listPending,
   listAllPosts,
   setPostStatus,
+  clearPostMedia,
+  cleanupScreenshot,
   installHook,
   loadRepoConfig,
   writeRepoConfig,
@@ -21,6 +23,8 @@ import {
   connectLinkedInAccount,
   disconnectLinkedInAccount,
   approveAndMaybePublish,
+  rewritePost,
+  generateCardImage,
   RepoConfig,
 } from '@devlog/core';
 import path from 'path';
@@ -102,6 +106,26 @@ export function registerIpcHandlers(): void {
     return post;
   });
 
+  ipcMain.handle('posts:rewrite', async (_event, args: { id: number; instruction: string }) => {
+    return rewritePost(args.id, args.instruction);
+  });
+
+  ipcMain.handle('posts:removeMedia', (_event, args: { id: number }) => {
+    const db = getDb();
+    const existing = db.prepare('SELECT media_path FROM posts WHERE id = ?').get(args.id) as
+      | { media_path: string | null }
+      | undefined;
+    const mediaPath = existing?.media_path ?? null;
+    const post = clearPostMedia(db, args.id);
+    db.close();
+    if (mediaPath) cleanupScreenshot(mediaPath);
+    return post;
+  });
+
+  ipcMain.handle('posts:generateImage', async (_event, args: { id: number }) => {
+    return generateCardImage(args.id);
+  });
+
   ipcMain.handle('voice:list', () => listVoiceProfiles());
 
   ipcMain.handle('voice:read', (_event, args?: { profile?: string }) => readVoiceRules(args?.profile));
@@ -143,7 +167,7 @@ export function registerIpcHandlers(): void {
       const clientId = process.env.X_CLIENT_ID;
       if (!clientId) {
         throw new Error(
-          'X_CLIENT_ID is not set in .env. Go to https://developer.x.com/en/portal/dashboard to create an app, then add your Client ID to the .env file at the project root.'
+          'X_CLIENT_ID is not set. Go to https://developer.x.com/en/portal/dashboard to create an app, then add your Client ID to ~/.devlog/.env.'
         );
       }
       return connectXAccount({
@@ -159,7 +183,7 @@ export function registerIpcHandlers(): void {
       const clientSecret = process.env.LINKEDIN_CLIENT_SECRET;
       if (!clientId || !clientSecret) {
         throw new Error(
-          'LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET are not set in .env. Go to https://www.linkedin.com/developers/apps to create an app, then add your credentials to the .env file at the project root.'
+          'LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET are not set. Go to https://www.linkedin.com/developers/apps to create an app, then add your credentials to ~/.devlog/.env.'
         );
       }
       return connectLinkedInAccount({
